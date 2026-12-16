@@ -1,0 +1,13 @@
+# USB remains MAVLink; RC input uses USART1 as on the tested INAV wiring.
+SERIAL1_PROTOCOL 23
+SERIAL3_PROTOCOL 5
+SERIAL4_PROTOCOL -1
+SERIAL6_PROTOCOL 2
+# Board GPIO controls; no RC switch assigned by default.
+RELAY1_FUNCTION 1
+RELAY1_PIN 81
+RELAY1_DEFAULT 0
+RELAY2_FUNCTION 1
+RELAY2_PIN 82
+RELAY2_DEFAULT 0
+# Frame geometry and motor order must be set for the actual airframe.

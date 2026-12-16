@@ -513,6 +513,40 @@ void stm32_flash_corrupt(uint32_t addr, bool double_bit)
 }
 #endif // STM32H7
 
+#if defined(STM32F4) && defined(HAL_EXT_WDOG_F4_FLASH_ERASE)
+/* F405 is single-bank: both the erase start and busy loop must execute from
+ * SRAM. No function calls or Flash data accesses are allowed in this helper.
+ * IRQs remain masked so an ISR fetch cannot stall the RAM watchdog service.
+ * DWT timing works while the OS tick is paused; subtraction tolerates wrap.
+ * Stop feeding after ten seconds if the flash controller itself hangs.
+ */
+static __attribute__((section(".ramtext"), noinline)) void
+stm32_flash_erase_with_external_watchdog(uint32_t erase_control)
+{
+    const uint32_t irq_state = __get_PRIMASK();
+    __disable_irq();
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    const uint32_t interval = (SystemCoreClock / 1000U) * EXT_WDOG_INTERVAL_MS;
+    const uint32_t deadline = SystemCoreClock * 10U;
+    const uint32_t start = DWT->CYCCNT;
+    uint32_t last = start;
+    // HAL_GPIO_PIN_EXT_WDOG is a compile-time port/pad, not a function call.
+    PAL_PORT(HAL_GPIO_PIN_EXT_WDOG)->ODR ^= 1U << PAL_PAD(HAL_GPIO_PIN_EXT_WDOG);
+    FLASH->CR = erase_control;
+    FLASH->CR |= FLASH_CR_STRT;
+    __DSB();
+    while (FLASH->SR & FLASH_SR_BSY) {
+        const uint32_t now = DWT->CYCCNT;
+        if ((uint32_t)(now - last) >= interval && (uint32_t)(now - start) < deadline) {
+            PAL_PORT(HAL_GPIO_PIN_EXT_WDOG)->ODR ^= 1U << PAL_PAD(HAL_GPIO_PIN_EXT_WDOG);
+            last = now;
+        }
+    }
+    __set_PRIMASK(irq_state);
+}
+#endif
+
 /*
   erase a page
  */
@@ -577,8 +611,12 @@ bool stm32_flash_erasepage(uint32_t page)
     uint8_t snb = (((page % 12) << 3) | ((page / 12) << 7));
 
     // use 32 bit operations
+#if defined(STM32F4) && defined(HAL_EXT_WDOG_F4_FLASH_ERASE)
+    stm32_flash_erase_with_external_watchdog(FLASH_CR_PSIZE_1 | snb | FLASH_CR_SER);
+#else
     FLASH->CR = FLASH_CR_PSIZE_1 | snb | FLASH_CR_SER;
     FLASH->CR |= FLASH_CR_STRT;
+#endif
 #elif defined(STM32G4)
     FLASH->CR = FLASH_CR_PER;
 #ifdef FLASH_CR_BKER_Pos

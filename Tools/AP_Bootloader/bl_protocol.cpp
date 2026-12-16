@@ -168,6 +168,14 @@ static void sys_tick_handler(virtual_timer_t* vt, void *ctx)
     chSysLockFromISR();
     chVTSetI(&systick_vt, chTimeMS2I(1), sys_tick_handler, nullptr);
     chSysUnlockFromISR();
+#if defined(HAL_GPIO_PIN_EXT_WDOG)
+    // The application scheduler is not running while the uploader is connected.
+    static uint16_t external_watchdog_ticks;
+    if (++external_watchdog_ticks >= EXT_WDOG_INTERVAL_MS) {
+        external_watchdog_ticks = 0;
+        palToggleLine(HAL_GPIO_PIN_EXT_WDOG);
+    }
+#endif
     uint8_t i;
     for (i = 0; i < NTIMERS; i++)
         if (timer[i] > 0) {
